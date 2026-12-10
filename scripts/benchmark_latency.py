@@ -66,64 +66,68 @@ def main() -> int:
 
     import tempfile
 
-    vault_dir = Path(tempfile.mkdtemp(prefix="keyhold-bench-"))
-    passphrase = "benchmark-offline-passphrase"
-    Vault.init(
-        vault_dir,
-        passphrase=passphrase,
-        iterations=DEFAULT_PBKDF2_ITERATIONS,
-        actor="benchmark",
-    )
-    seed = Vault.open(vault_dir, passphrase=passphrase)
-    seed.put(
-        "bench-key",
-        "kh_benchmark_placeholder_secret_value",
-        allow_destinations=["api.example.com"],
-        actor="benchmark",
-    )
-
-    open_stats = _bench(
-        lambda: Vault.open(vault_dir, passphrase=passphrase),
-        iterations=args.open_iterations,
-    )
-    opened = Vault.open(vault_dir, passphrase=passphrase)
-    get_stats = _bench(
-        lambda: opened.get("bench-key", actor="benchmark"),
-        iterations=args.iterations,
-    )
-    release_stats = _bench(
-        lambda: opened.release(
-            "bench-key",
-            destination="api.example.com",
-            purpose="benchmark-release",
+    with tempfile.TemporaryDirectory(prefix="keyhold-bench-") as tmp_vault_dir:
+        vault_dir = Path(tmp_vault_dir)
+        passphrase = "benchmark-offline-passphrase"
+        Vault.init(
+            vault_dir,
+            passphrase=passphrase,
+            iterations=DEFAULT_PBKDF2_ITERATIONS,
             actor="benchmark",
-        ),
-        iterations=args.iterations,
-    )
+        )
+        seed = Vault.open(vault_dir, passphrase=passphrase)
+        seed.put(
+            "bench-key",
+            "kh_benchmark_placeholder_secret_value",
+            allow_destinations=["api.example.com"],
+            actor="benchmark",
+        )
 
-    payload = {
-        "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-        "command": " ".join(sys.argv),
-        "runner": {
-            "platform": platform.platform(),
-            "python": platform.python_version(),
-            "processor": platform.processor() or "unknown",
-            "note": "Run on ubuntu-latest in CI or locally; compare only within same runner class.",
-        },
-        "workload": {
-            "pbkdf2_iterations": DEFAULT_PBKDF2_ITERATIONS,
-            "vault_dir": str(vault_dir),
-        },
-        "metrics": {
-            "vault_open": open_stats,
-            "vault_get": get_stats,
-            "vault_release_allow": release_stats,
-        },
-    }
+        open_stats = _bench(
+            lambda: Vault.open(vault_dir, passphrase=passphrase),
+            iterations=args.open_iterations,
+        )
+        opened = Vault.open(vault_dir, passphrase=passphrase)
+        get_stats = _bench(
+            lambda: opened.get("bench-key", actor="benchmark"),
+            iterations=args.iterations,
+        )
+        release_stats = _bench(
+            lambda: opened.release(
+                "bench-key",
+                destination="api.example.com",
+                purpose="benchmark-release",
+                actor="benchmark",
+            ),
+            iterations=args.iterations,
+        )
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(payload["metrics"], indent=2))
+        payload = {
+            "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            "command": " ".join(sys.argv),
+            "runner": {
+                "platform": platform.platform(),
+                "python": platform.python_version(),
+                "processor": platform.processor() or "unknown",
+                "note": (
+                    "Run on ubuntu-latest in CI or locally; "
+                    "compare only within the same runner class."
+                ),
+            },
+            "workload": {
+                "pbkdf2_iterations": DEFAULT_PBKDF2_ITERATIONS,
+                "vault_dir": "<temporary>",
+            },
+            "metrics": {
+                "vault_open": open_stats,
+                "vault_get": get_stats,
+                "vault_release_allow": release_stats,
+            },
+        }
+
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(payload["metrics"], indent=2))
     return 0
 
 

@@ -13,6 +13,7 @@ import platform
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -47,30 +48,34 @@ def main() -> int:
         return 1
     test_count = int(match.group(1))
 
-    coverage = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "--cov=keyhold",
-            "--cov-report=json",
-            "--cov-report=term",
-            "-q",
-        ],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if coverage.returncode != 0:
-        print(coverage.stdout)
-        print(coverage.stderr, file=sys.stderr)
-        return coverage.returncode
+    with tempfile.NamedTemporaryFile(suffix="-coverage.json", delete=False) as tmp_cov:
+        cov_json_path = Path(tmp_cov.name)
 
-    cov_json_path = REPO_ROOT / "coverage.json"
-    cov_data = json.loads(cov_json_path.read_text(encoding="utf-8"))
-    cov_json_path.unlink(missing_ok=True)
-    line_pct = round(float(cov_data["totals"]["percent_covered"]), 2)
+    try:
+        coverage = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "--cov=keyhold",
+                f"--cov-report=json:{cov_json_path}",
+                "--cov-report=term",
+                "-q",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if coverage.returncode != 0:
+            print(coverage.stdout)
+            print(coverage.stderr, file=sys.stderr)
+            return coverage.returncode
+
+        cov_data = json.loads(cov_json_path.read_text(encoding="utf-8"))
+        line_pct = round(float(cov_data["totals"]["percent_covered"]), 2)
+    finally:
+        cov_json_path.unlink(missing_ok=True)
 
     payload = {
         "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),

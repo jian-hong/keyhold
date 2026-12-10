@@ -1,5 +1,6 @@
 # keyhold leave-machine policy (version 1, default deny)
-# Apply with: keyhold policy apply --file examples/policy.yaml
+# Merge (default): keyhold policy apply --file examples/policy.yaml
+# Full replace: keyhold policy apply --file examples/policy.yaml --replace --force
 version: 1
 default: deny
 global_allow: []

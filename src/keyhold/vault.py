@@ -610,17 +610,43 @@ class Vault:
             reason=reason,
         )
 
-    def apply_policy_yaml(self, path: str | Path, *, actor: str | None = None) -> None:
-        """Load and apply a declarative YAML policy document."""
-        from keyhold.policy_yaml import load_policy_yaml
+    def apply_policy_yaml(
+        self,
+        path: str | Path,
+        *,
+        actor: str | None = None,
+        replace: bool = False,
+    ) -> None:
+        """Load and apply a declarative YAML policy document.
+
+        By default this **merges** overlay rules into the active policy (union of
+        allow/deny lists). Pass ``replace=True`` to discard existing rules not present
+        in the YAML file.
+        """
+        from keyhold.policy_yaml import load_policy_yaml, merge_policy_documents
 
         resolved = Path(path).expanduser()
-        new_policy = load_policy_yaml(resolved)
+        overlay = load_policy_yaml(resolved)
+        if replace:
+            self.replace_policy(
+                overlay,
+                actor=actor,
+                reason=f"replaced leave-machine policy from '{resolved}'",
+            )
+            return
+
+        merged_dict = merge_policy_documents(self._policy.to_dict(), overlay.to_dict())
         self.replace_policy(
-            new_policy,
+            Policy.from_dict(merged_dict),
             actor=actor,
-            reason=f"applied YAML policy from '{resolved}'",
+            reason=f"merged YAML policy from '{resolved}'",
         )
+
+    def policy_keys_only_in_current(self, incoming: Policy) -> tuple[str, ...]:
+        """Per-key policy IDs present now but absent from ``incoming`` (replace risk)."""
+        current_keys = set(self._policy.to_dict().get("keys", {}))
+        incoming_keys = set(incoming.to_dict().get("keys", {}))
+        return tuple(sorted(current_keys - incoming_keys))
 
     def export_policy_yaml(self, path: str | Path) -> None:
         """Export the active policy document to YAML."""

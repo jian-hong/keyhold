@@ -47,7 +47,10 @@ def dump_policy_yaml(policy: Policy, path: str | Path) -> None:
     document = policy_to_yaml_dict(policy)
     header = (
         "# keyhold leave-machine policy (version 1, default deny)\n"
-        "# Apply with: keyhold policy apply --file path/to/this.yaml\n"
+        "# Merge into the active policy:\n"
+        "#   keyhold policy apply --file path/to/this.yaml\n"
+        "# Replace the entire policy (drops rules for keys omitted here):\n"
+        "#   keyhold policy apply --file path/to/this.yaml --replace --force\n"
     )
     file_path.write_text(
         header + yaml.safe_dump(document, sort_keys=False, default_flow_style=False),

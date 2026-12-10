@@ -403,6 +403,18 @@ def policy_show_cmd(
     type=click.Path(path_type=Path, exists=True, dir_okay=False),
     help="YAML policy file to apply.",
 )
+@click.option(
+    "--replace",
+    is_flag=True,
+    default=False,
+    help="Replace the entire policy (default is merge overlay into existing rules).",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    default=False,
+    help="Skip confirmation when --replace would drop per-key policy rules.",
+)
 @click.option("--actor", default=None, help="Operator identity recorded in the audit log.")
 @click.option(
     "--passphrase",
@@ -414,16 +426,31 @@ def policy_show_cmd(
 def policy_apply_cmd(
     ctx: click.Context,
     policy_file: Path,
+    replace: bool,
+    force: bool,
     actor: str | None,
     passphrase: str | None,
 ) -> None:
-    """Apply leave-machine rules from a YAML policy file."""
+    """Apply leave-machine rules from a YAML policy file (merge by default)."""
     vault_dir: Path = ctx.obj["vault_dir"]
 
     def _action() -> None:
+        from keyhold.policy_yaml import load_policy_yaml
+
         vault = _open_vault_cli(vault_dir, passphrase)
-        vault.apply_policy_yaml(policy_file, actor=actor)
-        click.echo(f"Applied policy from {policy_file}")
+        if replace and not force:
+            incoming = load_policy_yaml(policy_file)
+            at_risk = vault.policy_keys_only_in_current(incoming)
+            if at_risk:
+                keys_label = ", ".join(at_risk)
+                if not click.confirm(
+                    f"This will remove per-key policy rules for: {keys_label}. Continue?",
+                    default=False,
+                ):
+                    raise SystemExit(1)
+        vault.apply_policy_yaml(policy_file, actor=actor, replace=replace)
+        mode = "replaced" if replace else "merged"
+        click.echo(f"{mode.capitalize()} policy from {policy_file}")
 
     _run_safely(_action)
 

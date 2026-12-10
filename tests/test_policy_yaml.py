@@ -103,7 +103,7 @@ def test_cli_policy_apply_and_export(tmp_path: Path) -> None:
     )
     res_apply = runner.invoke(
         main,
-        ["policy", "apply", "--file", str(sample)],
+        ["policy", "apply", "--file", str(sample), "--replace", "--force"],
         env=env,
     )
     assert res_apply.exit_code == 0
@@ -122,3 +122,68 @@ def test_cli_policy_apply_and_export(tmp_path: Path) -> None:
         env=env,
     )
     assert released.exit_code == 0
+
+
+def test_merge_apply_preserves_other_key_rules(tmp_path: Path) -> None:
+    vault_dir = tmp_path / "vault"
+    vault = Vault.init(
+        vault_dir,
+        passphrase="merge-pass",
+        iterations=MIN_PBKDF2_ITERATIONS,
+    )
+    vault.put("alpha", "secret-a", allow_destinations=["alpha.example.com"])
+    vault.put("beta", "secret-b", allow_destinations=["beta.example.com"])
+
+    overlay = tmp_path / "overlay.yaml"
+    overlay.write_text(
+        "\n".join(
+            [
+                "version: 1",
+                "default: deny",
+                "global_allow: []",
+                "global_deny: []",
+                "keys:",
+                "  beta:",
+                "    allow_destinations:",
+                "      - api.beta.com",
+                "    deny_destinations: []",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    vault.apply_policy_yaml(overlay, replace=False)
+    snapshot = vault.policy_snapshot()
+    assert "alpha.example.com" in snapshot["keys"]["alpha"]["allow_destinations"]
+    assert "api.beta.com" in snapshot["keys"]["beta"]["allow_destinations"]
+
+
+def test_replace_apply_drops_unmentioned_key_rules(tmp_path: Path) -> None:
+    vault_dir = tmp_path / "vault"
+    vault = Vault.init(
+        vault_dir,
+        passphrase="replace-pass",
+        iterations=MIN_PBKDF2_ITERATIONS,
+    )
+    vault.put("keep", "s1", allow_destinations=["keep.example.com"])
+    vault.put("drop-me", "s2", allow_destinations=["drop.example.com"])
+
+    replacement = tmp_path / "only-keep.yaml"
+    replacement.write_text(
+        "\n".join(
+            [
+                "version: 1",
+                "default: deny",
+                "global_allow: []",
+                "global_deny: []",
+                "keys:",
+                "  keep:",
+                "    allow_destinations:",
+                "      - keep.example.com",
+                "    deny_destinations: []",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    vault.apply_policy_yaml(replacement, replace=True)
+    assert "drop-me" not in vault.policy_snapshot()["keys"]
+    assert "keep" in vault.policy_snapshot()["keys"]
