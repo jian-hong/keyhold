@@ -1,0 +1,13 @@
+{
+  "generated_at": "2026-12-10T08:41:03.026232Z",
+  "command": "python scripts/collect_quality_metrics.py",
+  "runner": {
+    "platform": "Linux-6.18.67+-x86_64-with-glibc2.39",
+    "python": "3.12.3"
+  },
+  "metrics": {
+    "automated_tests": 49,
+    "line_coverage_percent": 90.01,
+    "coverage_package": "src/keyhold"
+  }
+}

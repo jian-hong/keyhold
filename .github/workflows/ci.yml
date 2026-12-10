@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }} (Ubuntu)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip "setuptools>=77.0"
+          python -m pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: |
+          ruff check src tests scripts
+          ruff format --check src tests scripts
+
+      - name: Type-check with mypy
+        run: mypy
+
+      - name: Run pytest with coverage gate (>=80%)
+        run: pytest --cov=keyhold --cov-report=term-missing -v
+
+      - name: Verify sdist/wheel build
+        run: python -m build
+
+      - name: Smoke test README quickstart (offline)
+        run: bash scripts/smoke_readme_quickstart.sh
+
+      - name: Verify benchmark and metrics scripts (Python 3.12 only)
+        if: matrix.python-version == '3.12'
+        run: |
+          python scripts/benchmark_latency.py --iterations 25 --output /tmp/latency-ci.json
+          python scripts/render_benchmark_chart.py --input /tmp/latency-ci.json --output /tmp/chart.png
+          python scripts/collect_quality_metrics.py --output /tmp/quality-ci.json
