@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import click
@@ -27,7 +28,7 @@ def _open_vault_cli(vault_dir: Path, passphrase: str | None) -> Vault:
     return Vault.open(vault_dir, passphrase=resolved_passphrase)
 
 
-def _run_safely(fn):  # type: ignore[no-untyped-def]
+def _run_safely(fn: Callable[[], None]) -> None:
     try:
         return fn()
     except ReleaseDeniedError as exc:
@@ -390,6 +391,70 @@ def policy_show_cmd(
             allow_s = ", ".join(rules["allow_destinations"]) or "none"
             deny_s = ", ".join(rules["deny_destinations"]) or "none"
             click.echo(f"{k}: allow=[{allow_s}] deny=[{deny_s}]")
+
+    _run_safely(_action)
+
+
+@policy_group.command("apply")
+@click.option(
+    "--file",
+    "policy_file",
+    required=True,
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
+    help="YAML policy file to apply.",
+)
+@click.option("--actor", default=None, help="Operator identity recorded in the audit log.")
+@click.option(
+    "--passphrase",
+    envvar="KEYHOLD_PASSPHRASE",
+    default=None,
+    help="Vault passphrase (or set $KEYHOLD_PASSPHRASE).",
+)
+@click.pass_context
+def policy_apply_cmd(
+    ctx: click.Context,
+    policy_file: Path,
+    actor: str | None,
+    passphrase: str | None,
+) -> None:
+    """Apply leave-machine rules from a YAML policy file."""
+    vault_dir: Path = ctx.obj["vault_dir"]
+
+    def _action() -> None:
+        vault = _open_vault_cli(vault_dir, passphrase)
+        vault.apply_policy_yaml(policy_file, actor=actor)
+        click.echo(f"Applied policy from {policy_file}")
+
+    _run_safely(_action)
+
+
+@policy_group.command("export")
+@click.option(
+    "--file",
+    "policy_file",
+    required=True,
+    type=click.Path(path_type=Path),
+    help="Destination path for exported YAML policy.",
+)
+@click.option(
+    "--passphrase",
+    envvar="KEYHOLD_PASSPHRASE",
+    default=None,
+    help="Vault passphrase (or set $KEYHOLD_PASSPHRASE).",
+)
+@click.pass_context
+def policy_export_cmd(
+    ctx: click.Context,
+    policy_file: Path,
+    passphrase: str | None,
+) -> None:
+    """Export the active leave-machine policy to YAML."""
+    vault_dir: Path = ctx.obj["vault_dir"]
+
+    def _action() -> None:
+        vault = _open_vault_cli(vault_dir, passphrase)
+        vault.export_policy_yaml(policy_file)
+        click.echo(f"Exported policy to {policy_file}")
 
     _run_safely(_action)
 

@@ -1,185 +1,144 @@
 # keyhold
 
-[![CI](https://github.com/jian-hong/keyhold/actions/workflows/ci.yml/badge.svg)](https://github.com/jian-hong/keyhold/actions/workflows/ci.yml)
-
 A tiny local key custody vault with a leave-machine gate and an audit log.
-
-`keyhold` stores API keys and credentials encrypted at rest on your machine and enforces an explicit destination gate before any caller sends a secret over the network. Inspired by the key-custody half of OpenVault, it works standalone from the terminal or as a small Python library paired with `routevault` and local agent toolchains.
 
 ![keyhold demo](assets/demo.gif)
 
+[![CI](https://github.com/jian-hong/keyhold/actions/workflows/ci.yml/badge.svg)](https://github.com/jian-hong/keyhold/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+
+**Author:** Jian Hong (Gerald) Oo
+
+## Why
+
+Developers and agent toolchains store LLM API keys in `.env` files where any library can read them and exfiltrate them over the network. `keyhold` keeps secrets encrypted on disk, applies a default-deny destination gate before release, and writes an append-only audit trail for every access attempt. It stays local-only: no cloud dependency, no API keys required for the core workflow.
+
+## 60-second quickstart (offline)
+
+Requires Python 3.11+ and `pip install -e .` (see [Installation](#installation)).
+
+```bash
+export KEYHOLD_DIR="$(mktemp -d)/vault"
+export KEYHOLD_PASSPHRASE="quickstart-offline-passphrase"
+
+keyhold init
+printf '%s\n' "kh_quickstart_placeholder" | keyhold put openai --stdin --allow api.openai.com
+keyhold list
+keyhold get openai --redact
+keyhold release openai --to api.openai.com --purpose "quickstart-smoke" --actor demo-app --quiet
+keyhold audit --verify
+```
+
+CI runs these commands exactly via [`scripts/smoke_readme_quickstart.sh`](scripts/smoke_readme_quickstart.sh).
+
 ## Features
 
-- **Encrypted at rest:** Random per-vault data encryption key wrapped via `PBKDF2-HMAC-SHA256` (600,000 iterations) + `Fernet`, or stored in the OS keyring (`keyhold[keyring]`). Each secret ciphertext is cryptographically bound to its `key_id`.
-- **Leave-machine gate (deny by default):** Callers requesting `release` must declare both `destination` and `purpose`. Policy is evaluated before touching ciphertext; unauthorized destinations are rejected without decrypting the secret.
-- **Authenticated policy seal:** `policy.json` is sealed under the vault encryption key so unauthenticated local edits on disk are caught when unlocking the vault.
-- **Tamper-evident audit log:** Every `init`, `put`, `get`, `policy`, and `release` (`allow` or `deny`) appends a `SHA-256` hash-chained JSONL entry recording `who`, `key_id`, `destination`, `purpose`, and `decision`.
-- **Local only:** Zero network listeners or background daemons in the MVP.
+- **Encrypted at rest:** Per-vault Fernet DEK wrapped with `PBKDF2-HMAC-SHA256` (600,000 iterations) or OS keyring (`pip install keyhold[keyring]`).
+- **Leave-machine gate:** `release` requires `destination` + `purpose`; deny-by-default hostname allowlists.
+- **Policy as code:** Import/export YAML via `keyhold policy apply|export` (see [`examples/policy.yaml`](examples/policy.yaml)).
+- **Tamper-evident audit:** Hash-chained `audit.jsonl` with `who`, `key_id`, `destination`, and `decision`.
+- **Library API:** `Vault` class for `routevault` and local Python apps (no network server in v0.1).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph local["Your machine"]
+    CLI["keyhold CLI"]
+    LIB["Vault Python API"]
+    VAULT[("vault.json ciphertext")]
+    POLICY[("policy.json + seal")]
+    AUDIT[("audit.jsonl chain")]
+    GATE{{"Leave-machine policy"}}
+    CLI --> LIB
+    LIB --> GATE
+    GATE -->|allow| VAULT
+    GATE -->|deny| AUDIT
+    LIB --> POLICY
+    LIB --> AUDIT
+  end
+  APP["App / routevault"] -->|release + destination| GATE
+  GATE -->|secret on allow| APP
+```
+
+## Measured results
+
+Reproduce everything in [`benchmarks/README.md`](benchmarks/README.md).
+
+| Metric | Value | Evidence |
+| --- | ---: | --- |
+| Automated tests | 49 | [`benchmarks/results/quality_metrics.json`](benchmarks/results/quality_metrics.json) |
+| Line coverage (`src/keyhold`) | 90.01% | [`benchmarks/results/quality_metrics.json`](benchmarks/results/quality_metrics.json) |
+| `Vault.open` p50 (600k PBKDF2, 5 runs) | 70.3467 ms | [`benchmarks/results/latency.json`](benchmarks/results/latency.json) |
+| `Vault.get` p50 (200 runs) | 1.3022 ms | [`benchmarks/results/latency.json`](benchmarks/results/latency.json) |
+| `release` allow p50 (200 runs) | 3.4129 ms | [`benchmarks/results/latency.json`](benchmarks/results/latency.json) |
+
+Latency chart (from the same JSON):
+
+![Latency chart](assets/benchmark_latency_chart.png)
+
+Recorded on `Linux-6.18.67+-x86_64-with-glibc2.39`, Python 3.12.3 (`runner` block in `latency.json`). Regenerate with:
+
+```bash
+python scripts/benchmark_latency.py
+python scripts/render_benchmark_chart.py
+python scripts/collect_quality_metrics.py
+```
+
+## Comparison (honest)
+
+| Tool | What it does well | Where `keyhold` differs |
+| --- | --- | --- |
+| **macOS Keychain / `keyring`** | OS-backed secret storage | No per-destination leave-machine gate, no hash-chained audit of releases |
+| **`pass` / git-secret** | Git-friendly encrypted files | Not built for runtime `release` requests with destination policy + structured audit |
+| **HashiCorp Vault** | Enterprise secret platform | Heavy server/cluster; `keyhold` is intentionally local-only for laptops and agent dev boxes |
 
 ## Installation
-
-Requires Python 3.11+.
 
 ```bash
 git clone https://github.com/jian-hong/keyhold.git
 cd keyhold
-pip install .
-```
-
-Optional OS keyring support:
-
-```bash
-pip install ".[keyring]"
-```
-
-Development setup (`pytest` + `ruff`):
-
-```bash
 pip install -e ".[dev]"
 ```
 
-## Quickstart
-
-Initialize an encrypted vault (defaults to `~/.keyhold`, or override with `--vault-dir` / `$KEYHOLD_DIR`):
+Build a wheel/sdist:
 
 ```bash
-export KEYHOLD_DIR="$HOME/.keyhold"
-keyhold init
+python -m build
 ```
 
-Store a key and allow it to leave the machine only for `api.openai.com`:
+## Policy YAML example
 
 ```bash
-printf '%s\n' "your-placeholder-credential" | keyhold put openai \
-  --stdin \
-  --allow api.openai.com \
-  --description "OpenAI API credential"
+keyhold policy apply --file examples/policy.yaml
+keyhold policy export --file /tmp/my-policy.yaml
 ```
 
-List stored keys and their allowlists (never decrypts secret values):
-
-```bash
-keyhold list
-```
-
-Retrieve a key locally as an operator:
-
-```bash
-keyhold get openai --redact
-```
-
-## Leave-Machine Gate Demo
-
-Run the full allow + deny + audit flow offline in a temporary directory:
-
-```bash
-export KEYHOLD_DIR="$(mktemp -d)/vault"
-export KEYHOLD_PASSPHRASE="local-demo-passphrase"
-
-# 1. Initialize vault and store a key scoped to api.openai.com
-keyhold init --actor jian
-printf '%s\n' "kh_demo_placeholder_9842" | keyhold put openai \
-  --stdin \
-  --allow api.openai.com \
-  --actor jian
-
-# 2. App requests release to an allowed destination -> ALLOW (exit 0)
-keyhold release openai \
-  --to api.openai.com \
-  --purpose "chat-completions" \
-  --actor routevault \
-  --redact
-
-# 3. App requests release to an unlisted destination -> DENY (exit 2)
-keyhold release openai \
-  --to evil.example.com \
-  --purpose "background-sync" \
-  --actor untrusted-app
-
-# 4. Inspect and verify the hash-chained audit trail
-keyhold audit
-keyhold audit --verify
-```
-
-Sample `keyhold audit` output:
-
-```text
-SEQ  TIMESTAMP             WHO            ACTION   KEY            DESTINATION          DECISION DETAIL
-1    2026-12-10T08:17:58Z  jian           init     -              local                allow    initialized vault (passphrase custody)
-2    2026-12-10T08:17:58Z  jian           put      openai         local                allow    stored secret; allowed: api.openai.com
-3    2026-12-10T08:17:58Z  routevault     release  openai         api.openai.com       allow    purpose=chat-completions; destination 'api.openai.com' is on allowlist
-4    2026-12-10T08:17:58Z  untrusted-app  release  openai         evil.example.com     deny     purpose=background-sync; destination 'evil.example.com' is not on allowlist
-```
-
-## Policy Management
-
-Update destination rules after storing a key:
-
-```bash
-# Add another allowed destination
-keyhold policy allow openai api.anthropic.com
-
-# Revoke a previously allowed destination
-keyhold policy revoke openai api.anthropic.com
-
-# Explicitly block a destination (overrides allowlists)
-keyhold policy deny openai telemetry.example.com
-
-# Inspect active rules
-keyhold policy show
-```
-
-## Python Library API (`routevault` and Local Apps)
+## Python library API
 
 ```python
 from keyhold import ReleaseDeniedError, Vault
 
 vault = Vault.init("~/.keyhold", passphrase="change-me-locally")
-vault.put(
-    "openai",
-    "kh_example_credential",
-    allow_destinations=["api.openai.com"],
-    actor="operator",
-)
+vault.put("openai", "kh_example_credential", allow_destinations=["api.openai.com"])
 
-# Later, in routevault or an application worker:
 vault = Vault.open("~/.keyhold", passphrase="change-me-locally")
-
 token = vault.release(
     "openai",
     destination="api.openai.com",
-    purpose="chat completion request",
+    purpose="chat completion",
     actor="routevault",
 )
-
-try:
-    vault.release(
-        "openai",
-        destination="untrusted.example.org",
-        purpose="analytics",
-        actor="plugin",
-    )
-except ReleaseDeniedError as err:
-    print(err)
-
-for entry in vault.audit():
-    print(entry.seq, entry.who, entry.key_id, entry.destination, entry.decision)
 ```
 
-For OS keyring custody, pass `use_keyring=True` to `Vault.init(...)` (or inject any custom `KeyringBackend` implementing `get_password` and `set_password`).
+## Roadmap
 
-## Vault File Layout
+See [ROADMAP.md](ROADMAP.md) and [GitHub Issues](https://github.com/jian-hong/keyhold/issues). Items tagged `good first issue` or `help wanted` are great starting points (for example YAML policy wildcards, backup export, or benchmark harness improvements).
 
-Inside `$KEYHOLD_DIR` (created with `0700` directory permissions and `0600` file permissions on POSIX):
+## Contributing
 
-- `vault.json`: Key-derivation header (or keyring reference), per-key `Fernet` ciphertexts, and the authenticated policy seal.
-- `policy.json`: Human-readable destination allowlists and denylists, verified against `policy_seal` on every vault unlock.
-- `audit.jsonl`: Append-only `SHA-256` hash-chained audit records (`seq`, `timestamp`, `who`, `action`, `key_id`, `destination`, `purpose`, `decision`, `reason`, `prev_hash`, `entry_hash`).
-
-## Roadmap and Contributing
-
-- Upcoming work is tracked in [ROADMAP.md](ROADMAP.md) and GitHub Issues.
-- Contribution and test guidelines are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md). Pick a [`good first issue`](https://github.com/jian-hong/keyhold/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/jian-hong/keyhold/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) issue, open a PR with tests, and keep secrets out of commits.
 
 ## License
 

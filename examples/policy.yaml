@@ -1,0 +1,16 @@
+# keyhold leave-machine policy (version 1, default deny)
+# Apply with: keyhold policy apply --file examples/policy.yaml
+version: 1
+default: deny
+global_allow: []
+global_deny:
+  - telemetry.evil.com
+keys:
+  openai:
+    allow_destinations:
+      - api.openai.com
+    deny_destinations: []
+  anthropic:
+    allow_destinations:
+      - api.anthropic.com
+    deny_destinations: []

@@ -1,0 +1,43 @@
+name: Bug report
+description: Report incorrect behavior in keyhold CLI or library
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Do **not** include real API keys or vault passphrases.
+  - type: input
+    id: version
+    attributes:
+      label: keyhold version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands and minimal vault setup (use placeholder secrets).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: custody
+    attributes:
+      label: Vault custody mode
+      options:
+        - passphrase
+        - keyring
+        - unknown

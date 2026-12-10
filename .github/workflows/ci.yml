@@ -35,21 +35,24 @@ jobs:
 
       - name: Lint with ruff
         run: |
-          ruff check src tests
-          ruff format --check src tests
+          ruff check src tests scripts
+          ruff format --check src tests scripts
 
-      - name: Run test suite with pytest
-        run: pytest -v
+      - name: Type-check with mypy
+        run: mypy
 
-      - name: Smoke-test CLI offline workflow
+      - name: Run pytest with coverage gate (>=80%)
+        run: pytest --cov=keyhold --cov-report=term-missing -v
+
+      - name: Verify sdist/wheel build
+        run: python -m build
+
+      - name: Smoke test README quickstart (offline)
+        run: bash scripts/smoke_readme_quickstart.sh
+
+      - name: Verify benchmark and metrics scripts (Python 3.12 only)
+        if: matrix.python-version == '3.12'
         run: |
-          export KEYHOLD_DIR="$(mktemp -d)/vault"
-          export KEYHOLD_PASSPHRASE="ci-offline-smoke-passphrase"
-          keyhold init --actor ci
-          printf "kh_ci_smoke_placeholder_token\n" | keyhold put openai --stdin --allow api.openai.com --actor ci
-          keyhold release openai --to api.openai.com --purpose "ci-smoke" --actor routevault --redact
-          if keyhold release openai --to untrusted.example.com --purpose "ci-smoke" --actor untrusted; then
-            echo "Expected deny exit code for untrusted destination" >&2
-            exit 1
-          fi
-          keyhold audit --verify
+          python scripts/benchmark_latency.py --iterations 25 --output /tmp/latency-ci.json
+          python scripts/render_benchmark_chart.py --input /tmp/latency-ci.json --output /tmp/chart.png
+          python scripts/collect_quality_metrics.py --output /tmp/quality-ci.json

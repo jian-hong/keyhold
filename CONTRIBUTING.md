@@ -1,10 +1,8 @@
 # Contributing to keyhold
 
-Contributions, bug reports, and security improvements are welcome.
+Thanks for helping improve `keyhold`. This project is maintained by **Jian Hong (Gerald) Oo**.
 
-## Development Setup
-
-Clone the repository and install editable dependencies in a virtual environment:
+## Development setup
 
 ```bash
 python3 -m venv .venv
@@ -13,23 +11,42 @@ pip install --upgrade pip "setuptools>=77.0"
 pip install -e ".[dev]"
 ```
 
-## Quality Checks
-
-Run both linter/formatter checks and the test suite before opening a pull request:
+## Quality gates (must pass locally and in CI)
 
 ```bash
-ruff check src tests
-ruff format --check src tests
-pytest -v
+ruff check src tests scripts
+ruff format --check src tests scripts
+mypy
+pytest --cov=keyhold --cov-report=term-missing -v
+python -m build
+bash scripts/smoke_readme_quickstart.sh
 ```
+
+## Recording the demo GIF
+
+The hero GIF is generated from a real terminal session:
+
+```bash
+asciinema rec -y --overwrite -c "bash scripts/demo_session.sh" /tmp/keyhold_demo.cast
+agg /tmp/keyhold_demo.cast assets/demo.gif
+```
+
+Alternatively, `vhs scripts/record_demo.tape` after installing `ttyd` and `vhs`.
 
 ## Guidelines
 
-1. **Never commit real secrets:** Use clearly synthetic placeholder strings (such as `kh_test_placeholder_01`) in tests, docs, and examples. Never include real API keys, tokens, or private data.
-2. **Keep dependencies minimal:** Prefer the Python 3.11+ standard library alongside `cryptography` and `click`. Optional integrations belong under `[project.optional-dependencies]`.
-3. **Preserve security invariants:**
-   - Secrets must remain encrypted at rest and bound to their `key_id`.
-   - `release` must evaluate leave-machine policy before decrypting secret material.
-   - Audit events must remain append-only and never contain plaintext secrets.
-4. **Add tests for behavior changes:** Cover both allow and deny paths as well as error handling.
-5. **Plain ASCII punctuation in docs:** Use standard ASCII hyphens (`-` or `--`) rather than typographic dashes in markdown files.
+1. **No secrets in git:** Use `kh_test_*` placeholder values only.
+2. **Offline-first:** Features must work in CI without API keys or network services.
+3. **Tests:** Add coverage for allow and deny paths and audit side effects.
+4. **Docs punctuation:** Use ASCII hyphens only in markdown prose.
+5. **Measured README numbers:** Update `benchmarks/results/*.json` via the scripts in `scripts/` when changing performance-sensitive code.
+
+## Good first issues
+
+Look for issues labeled [`good first issue`](https://github.com/jian-hong/keyhold/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/jian-hong/keyhold/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Strong starter tasks:
+
+- Document the threat model (ROADMAP item 13)
+- Add fuzz/property tests for destination normalization (ROADMAP item 14)
+- Extend YAML policy validation and examples
+
+Open a draft PR early if you want feedback on approach.

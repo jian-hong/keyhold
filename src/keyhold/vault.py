@@ -591,6 +591,43 @@ class Vault:
         """Return a copy of the active policy configuration."""
         return self._policy.to_dict()
 
+    def replace_policy(
+        self,
+        policy: Policy,
+        *,
+        actor: str | None = None,
+        reason: str = "policy replaced",
+    ) -> None:
+        """Replace the active leave-machine policy and re-seal it on disk."""
+        self._policy = policy
+        self._persist()
+        self._audit.append(
+            who=actor or default_actor(),
+            action="policy",
+            key_id="-",
+            destination="local",
+            decision="allow",
+            reason=reason,
+        )
+
+    def apply_policy_yaml(self, path: str | Path, *, actor: str | None = None) -> None:
+        """Load and apply a declarative YAML policy document."""
+        from keyhold.policy_yaml import load_policy_yaml
+
+        resolved = Path(path).expanduser()
+        new_policy = load_policy_yaml(resolved)
+        self.replace_policy(
+            new_policy,
+            actor=actor,
+            reason=f"applied YAML policy from '{resolved}'",
+        )
+
+    def export_policy_yaml(self, path: str | Path) -> None:
+        """Export the active policy document to YAML."""
+        from keyhold.policy_yaml import dump_policy_yaml
+
+        dump_policy_yaml(self._policy, Path(path).expanduser())
+
     def audit(
         self,
         *,

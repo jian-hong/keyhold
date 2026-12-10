@@ -39,3 +39,7 @@ class ReleaseDeniedError(KeyholdError):
 
 class AuditIntegrityError(KeyholdError):
     """Raised when the append-only audit log fails hash-chain verification."""
+
+
+class PolicyYamlError(KeyholdError):
+    """Raised when a YAML policy document is invalid or incompatible."""

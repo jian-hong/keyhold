@@ -63,7 +63,10 @@ class SystemKeyringBackend:
         self._keyring = keyring
 
     def get_password(self, service: str, username: str) -> str | None:
-        return self._keyring.get_password(service, username)
+        value = self._keyring.get_password(service, username)
+        if value is None:
+            return None
+        return str(value)
 
     def set_password(self, service: str, username: str, password: str) -> None:
         self._keyring.set_password(service, username, password)
