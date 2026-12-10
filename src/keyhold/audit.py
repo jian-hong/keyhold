@@ -164,9 +164,7 @@ class AuditLog:
         fd = os.open(self.path, flags, 0o600)
         try:
             with os.fdopen(fd, "a", encoding="utf-8") as handle:
-                handle.write(
-                    json.dumps(entry.to_dict(), separators=(",", ":")) + "\n"
-                )
+                handle.write(json.dumps(entry.to_dict(), separators=(",", ":")) + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
         except Exception:
@@ -198,9 +196,7 @@ class AuditLog:
                         f"Corrupted JSON in audit log at line {line_no}"
                     ) from exc
                 if not isinstance(payload, dict):
-                    raise AuditIntegrityError(
-                        f"Audit log line {line_no} is not a JSON object"
-                    )
+                    raise AuditIntegrityError(f"Audit log line {line_no} is not a JSON object")
 
                 entry = AuditEntry.from_dict(payload)
                 if verify:

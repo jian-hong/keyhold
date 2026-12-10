@@ -79,9 +79,7 @@ def derive_kek(
     if not passphrase:
         raise ValueError("Passphrase must not be empty")
     if iterations < MIN_PBKDF2_ITERATIONS:
-        raise ValueError(
-            f"PBKDF2 iterations must be at least {MIN_PBKDF2_ITERATIONS}"
-        )
+        raise ValueError(f"PBKDF2 iterations must be at least {MIN_PBKDF2_ITERATIONS}")
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
         length=32,
@@ -188,9 +186,7 @@ def decrypt_secret(dek: bytes, key_id: str, token: str) -> str:
         raw = Fernet(dek).decrypt(token.encode("ascii"))
         envelope = json.loads(raw.decode("utf-8"))
     except (InvalidToken, ValueError, UnicodeDecodeError, UnicodeEncodeError) as exc:
-        raise AuthenticationError(
-            f"Ciphertext authentication failed for key '{key_id}'"
-        ) from exc
+        raise AuthenticationError(f"Ciphertext authentication failed for key '{key_id}'") from exc
 
     if not isinstance(envelope, dict) or envelope.get("k") != key_id:
         raise AuthenticationError(f"Key ID mismatch while decrypting '{key_id}'")

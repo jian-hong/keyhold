@@ -34,9 +34,7 @@ class ReleaseDeniedError(KeyholdError):
         self.key_id = key_id
         self.destination = destination
         self.reason = reason
-        super().__init__(
-            f"Release denied for key '{key_id}' to '{destination}': {reason}"
-        )
+        super().__init__(f"Release denied for key '{key_id}' to '{destination}': {reason}")
 
 
 class AuditIntegrityError(KeyholdError):

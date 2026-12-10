@@ -83,12 +83,8 @@ class Policy:
         global_deny: set[str] | None = None,
         keys: dict[str, KeyPolicy] | None = None,
     ) -> None:
-        self._global_allow: set[str] = {
-            normalize_destination(d) for d in (global_allow or set())
-        }
-        self._global_deny: set[str] = {
-            normalize_destination(d) for d in (global_deny or set())
-        }
+        self._global_allow: set[str] = {normalize_destination(d) for d in (global_allow or set())}
+        self._global_deny: set[str] = {normalize_destination(d) for d in (global_deny or set())}
         self._keys: dict[str, KeyPolicy] = dict(keys or {})
 
     def allow(self, key_id: str, destination: str) -> str:
